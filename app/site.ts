@@ -2,6 +2,7 @@ export const NAME = "Pomodoro Timer";
 export const TITLE = "Pomodoro Timer: Simple Online Focus Timer";
 export const DESCRIPTION =
   "A free, minimal Pomodoro timer. Set your own focus and break times, go full screen and start. No sign-up, and it works on phone and desktop.";
+export const REPO_URL = "https://github.com/plabradorjr/pomodoro";
 
 const url =
   process.env.SITE_URL ||

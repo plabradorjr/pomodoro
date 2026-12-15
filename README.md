@@ -61,3 +61,7 @@ It is used for the canonical link, the sitemap and link previews. On Vercel you 
 | `app/page.tsx`, `app/layout.tsx` | Page shell, metadata and structured data |
 | `app/robots.ts`, `app/sitemap.ts`, `app/manifest.ts` | Files for search engines and home screen installs |
 | `app/opengraph-image.tsx`, `app/apple-icon.tsx`, `app/icon.svg` | Link preview image and icons |
+
+## License
+
+[MIT](LICENSE)

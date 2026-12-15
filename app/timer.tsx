@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { TITLE } from "./site";
+import { REPO_URL, TITLE } from "./site";
 
 type Phase = "focus" | "break";
 
@@ -282,7 +282,7 @@ export default function Timer() {
         </div>
       </div>
 
-      <footer>
+      <div className="controls">
         <Step label="One minute less" onStep={() => adjust(-1)} off={minutes[phase] <= 1 || left <= MINUTE}>
           <path d="M5 12h14" />
         </Step>
@@ -295,6 +295,13 @@ export default function Timer() {
         <Step label="One minute more" onStep={() => adjust(1)} off={minutes[phase] >= MAX_MINUTES}>
           <path d="M5 12h14M12 5v14" />
         </Step>
+      </div>
+
+      {/* Opens a new tab so a running timer keeps going. */}
+      <footer>
+        <a href={REPO_URL} target="_blank" rel="noopener">
+          Open source
+        </a>
       </footer>
 
       <dialog
