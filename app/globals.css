@@ -1,0 +1,267 @@
+:root {
+  --bg: #0b0b0c;
+  --text: #f3efec;
+  --dim: #96908c;
+  --line: rgb(255 255 255 / 0.16);
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+}
+
+html,
+body {
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+  background: var(--bg);
+  color: var(--text);
+}
+
+main {
+  height: 100dvh;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  padding: max(1rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right))
+    max(1.5rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+main[data-phase="focus"] {
+  --accent: #e5533d;
+}
+
+main[data-phase="break"] {
+  --accent: #45b98a;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+header {
+  display: grid;
+  grid-template-columns: 3rem 1fr 3rem;
+  align-items: center;
+}
+
+nav {
+  grid-column: 2;
+  display: flex;
+  justify-content: center;
+}
+
+header .icon {
+  grid-column: 3;
+}
+
+button {
+  height: 3rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+button[hidden] {
+  display: none;
+}
+
+button:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
+svg {
+  display: block;
+  width: 1.375rem;
+  margin: auto;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+nav button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.125rem;
+  min-width: 6rem;
+  height: 3.25rem;
+  border-radius: 0.75rem;
+  color: var(--dim);
+  line-height: 1.25;
+}
+
+.length {
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+
+nav button[aria-pressed="true"] {
+  color: var(--text);
+}
+
+.icon {
+  width: 3rem;
+  border-radius: 50%;
+  color: var(--dim);
+}
+
+.clock {
+  container-type: size;
+  display: grid;
+  place-items: center;
+}
+
+.dial {
+  /* As large as the free space allows, up to a comfortable size on desktop. */
+  --size: min(100cqw, 100cqh - 1.5rem, 30rem);
+  position: relative;
+  width: var(--size);
+  height: var(--size);
+  display: grid;
+  place-items: center;
+  /* Hidden until saved settings load, so the default time never flashes. */
+  opacity: 0;
+}
+
+[data-ready="true"] .dial {
+  opacity: 1;
+}
+
+/* Starts full and empties clockwise from the top. */
+.ring {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  stroke-width: 1;
+  transform: rotate(-90deg) scaleY(-1);
+}
+
+.ring .track {
+  stroke: var(--line);
+}
+
+.ring .left {
+  stroke: var(--accent);
+  stroke-dasharray: 1;
+  transition: stroke-dashoffset 0.25s linear;
+}
+
+.time {
+  position: relative;
+  font-size: calc(var(--size) * 0.3);
+  font-weight: 200;
+  line-height: 0.8;
+  letter-spacing: -0.04em;
+  /* Makes up for the spacing after the last digit, so the time is truly centered. */
+  margin-right: 0.04em;
+  font-variant-numeric: tabular-nums;
+}
+
+footer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(0.5rem, 3vw, 1rem);
+}
+
+.step {
+  flex: none;
+  width: 3.5rem;
+  height: 3.5rem;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+}
+
+footer [aria-disabled="true"] {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.pill {
+  flex: 0 1 9rem;
+  height: 3.5rem;
+  border: 1px solid var(--line);
+  border-radius: 1.75rem;
+  font-size: clamp(0.9375rem, 4.6vw, 1.125rem);
+  font-weight: 500;
+}
+
+.start {
+  border-color: transparent;
+  background: var(--text);
+  color: var(--bg);
+}
+
+dialog {
+  width: min(100vw - 2rem, 24rem);
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 1.5rem;
+  background: #19191b;
+  color: var(--text);
+}
+
+dialog:focus {
+  outline: none;
+}
+
+dialog::backdrop {
+  background: rgb(0 0 0 / 0.65);
+}
+
+.confirm {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1.5rem 0.75rem;
+  padding: 1.5rem;
+}
+
+.confirm p {
+  grid-column: 1 / -1;
+  font-size: 1.25rem;
+  line-height: 1.35;
+  text-align: center;
+  text-wrap: balance;
+}
+
+@media (hover: hover) {
+  nav button:hover,
+  .icon:hover {
+    color: var(--text);
+  }
+
+  .step:not([aria-disabled="true"]):hover,
+  .pill:not([aria-disabled="true"], .start):hover {
+    border-color: var(--text);
+  }
+
+  .start:hover {
+    background: #fff;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ring .left {
+    transition: none;
+  }
+}
