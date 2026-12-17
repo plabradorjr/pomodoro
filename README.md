@@ -26,7 +26,7 @@ The build downloads the Geist font from Google Fonts, so it needs an internet co
 
 - Focus starts at 25 minutes and break at 5. Each can be set from 1 to 99 minutes, even while the timer runs.
 - When focus ends, a chime plays and the break starts by itself. When the break ends, the timer waits for you to start again.
-- Turn on loop (under the focus and break times) to keep going from focus to break and back until you pause or reset. It can be switched on or off while the timer runs.
+- The loop control (under the focus and break times) runs several rounds of focus and break in a row: set how many with − and +, or press ∞ to keep going until you pause or reset. It can be changed while the timer runs, and resetting starts the count over.
 - Every finished focus drops a red tomato to the bottom of the page, and every finished break a green one. The longer it was, the bigger the tomato. Each disappears after 24 hours.
 - Tomatoes can be picked up and thrown, with a mouse or a finger. They bounce off each other, the buttons and the edges of the window, and stay where they come to rest.
 - Resetting or switching between focus and break asks first if a timer is in progress.
@@ -39,7 +39,7 @@ The build downloads the Geist font from Google Fonts, so it needs an internet co
 | Space | Start or pause |
 | ↑ / ↓ | Add or remove a minute |
 | R | Reset |
-| L | Loop on or off |
+| L | Loop forever, or turn loop off |
 | F | Full screen |
 
 ## Deploy

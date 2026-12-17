@@ -79,7 +79,7 @@ export default memo(function Tomatoes(props: {
   /** Finds the edges of the page and of every button on it. */
   function measure() {
     const page = pile.current!;
-    const blocks = [...page.parentElement!.querySelectorAll(":scope > :not(dialog) :is(button, a)")]
+    const blocks = [...page.parentElement!.querySelectorAll(":scope > :not(dialog) :is(button, a, .loop)")]
       .map((button) => {
         const { left, top, right, bottom, width, height } = button.getBoundingClientRect();
         const corner = getComputedStyle(button).borderTopLeftRadius;

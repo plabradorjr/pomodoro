@@ -13,14 +13,17 @@ type State = {
   left: number;
   /** Wall-clock time the phase ends at, or null while stopped. */
   endAt: number | null;
-  /** Whether a finished break starts the next focus, instead of waiting for you. */
-  loop: boolean;
+  /** How many rounds of focus and break to run before waiting for you: 1 is no loop, Infinity never stops. */
+  loop: number;
+  /** The round it is in, counting from 1. */
+  round: number;
   /** What was finished in the last 24 hours, oldest first. */
   tomatoes: Tomato[];
 };
 
 const MINUTE = 60_000;
 const MAX_MINUTES = 99;
+const MAX_LOOPS = 99;
 const STORAGE_KEY = "pomodoro";
 const PHASES: Phase[] = ["focus", "break"];
 const LABEL: Record<Phase, string> = { focus: "Focus", break: "Break" };
@@ -30,12 +33,13 @@ const INITIAL: State = {
   minutes: { focus: 25, break: 5 },
   left: 25 * MINUTE,
   endAt: null,
-  loop: false,
+  loop: 1,
+  round: 1,
   tomatoes: [],
 };
 
 /**
- * A finished focus rolls straight into a break; a finished break waits for you to start, unless looping.
+ * A finished focus rolls straight into a break; a finished break waits for you to start, unless there are rounds left.
  * Each one that finishes leaves a tomato.
  */
 function advance(t: State, now: number): State {
@@ -45,10 +49,11 @@ function advance(t: State, now: number): State {
   const endAt = t.endAt + left;
   // An open page only misses a whole phase if the device slept through it, so nobody is there: stop.
   const away = now >= endAt;
-  const runs = !away && (phase === "break" || t.loop);
+  const runs = !away && (phase === "break" || t.round < t.loop);
+  const round = !runs ? 1 : phase === "focus" ? t.round + 1 : t.round;
   const tomatoes = t.tomatoes.filter((tomato) => tomato.at > now - TOMATO_LIFE);
   tomatoes.push({ phase: t.phase, minutes: t.minutes[t.phase], at: t.endAt });
-  return { ...t, phase, left, endAt: runs ? endAt : null, loop: t.loop && !away, tomatoes };
+  return { ...t, phase, left, endAt: runs ? endAt : null, loop: away ? 1 : t.loop, round, tomatoes };
 }
 
 function pause(t: State, now: number): State {
@@ -134,12 +139,21 @@ export default function Timer() {
   const confirm = useRef<HTMLDialogElement>(null);
   const dial = useRef<HTMLDivElement>(null);
 
-  const { phase, minutes, endAt, loop } = timer;
+  const { phase, minutes, endAt, loop, round } = timer;
   const running = endAt !== null;
   const total = minutes[phase] * MINUTE;
   const left = running ? Math.max(0, endAt - now) : timer.left;
   const untouched = !running && left === total;
   const time = format(left);
+  const begun = !untouched || round > 1 || phase === "break";
+  const loopLabel =
+    loop === 1
+      ? "Loop off"
+      : loop === Infinity
+        ? "Loop forever"
+        : begun
+          ? `Loop ${round} of ${loop}`
+          : `Loop ${loop} times`;
 
   useEffect(() => {
     setTimer(load());
@@ -161,7 +175,7 @@ export default function Timer() {
     if (!running) return;
     const ask = (e: BeforeUnloadEvent) => e.preventDefault();
     // The Back button can bring this same page back later, so stop it here too.
-    const leave = () => setTimer((t) => ({ ...pause(t, Date.now()), loop: false }));
+    const leave = () => setTimer((t) => ({ ...pause(t, Date.now()), loop: 1, round: 1 }));
     window.addEventListener("beforeunload", ask);
     window.addEventListener("pagehide", leave);
     return () => {
@@ -227,7 +241,14 @@ export default function Timer() {
   }
 
   function reset(to: Phase) {
-    setTimer((t) => ({ ...t, phase: to, left: t.minutes[to] * MINUTE, endAt: null }));
+    setTimer((t) => ({
+      ...t,
+      phase: to,
+      left: t.minutes[to] * MINUTE,
+      endAt: null,
+      // A reset starts the loop over; skipping to the other phase stays in the same round.
+      round: to === t.phase ? 1 : t.round,
+    }));
   }
 
   /** Goes to the start of a phase, asking first if that would cancel a timer in progress. */
@@ -260,8 +281,18 @@ export default function Timer() {
     setTimer((t) => ({ ...t, tomatoes: t.tomatoes.map((x) => ({ ...x, spot: spots.get(x.at) ?? x.spot })) }));
   }, []);
 
+  /** Switches between no loop and an endless one. */
   function toggleLoop() {
-    setTimer((t) => ({ ...t, loop: !t.loop }));
+    setTimer((t) => ({ ...t, loop: t.loop > 1 ? 1 : Infinity }));
+  }
+
+  /** One round more or less. Never fewer than have already begun: going below that turns the loop off. */
+  function adjustLoop(delta: 1 | -1) {
+    setTimer((t) => {
+      if (delta > 0) return t.loop >= MAX_LOOPS ? t : { ...t, loop: Math.max(t.loop, t.round) + 1 };
+      if (t.loop === Infinity) return { ...t, loop: t.round + 1 };
+      return { ...t, loop: t.loop - 1 < Math.max(2, t.round) ? 1 : t.loop - 1 };
+    });
   }
 
   function toggleFullscreen() {
@@ -330,12 +361,30 @@ export default function Timer() {
           </svg>
         </button>
 
-        <button className="loop" data-on={loop} onClick={toggleLoop}>
-          <svg viewBox="0 0 24 24" aria-hidden>
-            <path d="M17 2l4 4-4 4M3 11v-1a4 4 0 0 1 4-4h14M7 22l-4-4 4-4M21 13v1a4 4 0 0 1-4 4H3" />
-          </svg>
-          {loop ? "Loop on" : "Loop off"}
-        </button>
+        <div className="loop" role="group" aria-label="Loop" data-on={loop > 1}>
+          <Step label="One loop less" onStep={() => adjustLoop(-1)} off={loop === 1}>
+            <path d="M5 12h14" />
+          </Step>
+          <button className="loop-label" onClick={toggleLoop}>
+            <svg viewBox="0 0 24 24" aria-hidden>
+              <path d="M17 2l4 4-4 4M3 11v-1a4 4 0 0 1 4-4h14M7 22l-4-4 4-4M21 13v1a4 4 0 0 1-4 4H3" />
+            </svg>
+            {loopLabel}
+          </button>
+          <Step label="One loop more" onStep={() => adjustLoop(1)} off={loop >= MAX_LOOPS}>
+            <path d="M5 12h14M12 5v14" />
+          </Step>
+          <button
+            className="forever"
+            aria-label="Loop forever"
+            aria-pressed={loop === Infinity}
+            onClick={() => setTimer((t) => ({ ...t, loop: t.loop === Infinity ? 1 : Infinity }))}
+          >
+            <svg viewBox="0 0 24 24" aria-hidden>
+              <path d="M12 12c-2-2.7-4-4-6-4a4 4 0 1 0 0 8c2 0 4-1.3 6-4Zm0 0c2 2.7 4 4 6 4a4 4 0 0 0 0-8c-2 0-4 1.3-6 4Z" />
+            </svg>
+          </button>
+        </div>
       </header>
 
       <div className="clock">
