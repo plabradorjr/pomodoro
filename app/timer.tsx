@@ -314,6 +314,9 @@ export default function Timer() {
       </header>
 
       <div className="clock">
+        <Step label="One minute less" onStep={() => adjust(-1)} off={minutes[phase] <= 1 || left <= MINUTE}>
+          <path d="M5 12h14" />
+        </Step>
         <div className="dial" ref={dial}>
           <svg className="ring" viewBox="0 0 100 100" aria-hidden>
             <circle className="track" cx="50" cy="50" r="49" />
@@ -323,21 +326,18 @@ export default function Timer() {
             {time}
           </div>
         </div>
+        <Step label="One minute more" onStep={() => adjust(1)} off={minutes[phase] >= MAX_MINUTES}>
+          <path d="M5 12h14M12 5v14" />
+        </Step>
       </div>
 
       <div className="controls">
-        <Step label="One minute less" onStep={() => adjust(-1)} off={minutes[phase] <= 1 || left <= MINUTE}>
-          <path d="M5 12h14" />
-        </Step>
         <button className="pill" aria-disabled={untouched} onClick={(e) => requestReset(phase, e.detail > 0)}>
           Reset
         </button>
         <button className="pill start" onClick={toggle}>
           {running ? "Pause" : untouched ? "Start" : "Resume"}
         </button>
-        <Step label="One minute more" onStep={() => adjust(1)} off={minutes[phase] >= MAX_MINUTES}>
-          <path d="M5 12h14M12 5v14" />
-        </Step>
       </div>
 
       {/* Opens a new tab so a running timer keeps going. */}
