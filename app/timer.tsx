@@ -40,23 +40,28 @@ const INITIAL: State = {
  */
 function advance(t: State, now: number): State {
   if (t.endAt === null || now < t.endAt) return t;
-  let { phase, endAt } = t;
-  const oldest = now - TOMATO_LIFE;
-  const tomatoes = t.tomatoes.filter((tomato) => tomato.at > oldest);
-  if (t.loop) {
-    // After a long time away, skip the full rounds whose tomatoes would be gone by now.
-    const round = (t.minutes.focus + t.minutes.break) * MINUTE;
-    endAt += Math.max(0, Math.floor((oldest - endAt) / round)) * round;
+  const phase = t.phase === "focus" ? "break" : "focus";
+  const left = t.minutes[phase] * MINUTE;
+  const endAt = t.endAt + left;
+  // An open page only misses a whole phase if the device slept through it, so nobody is there: stop.
+  const away = now >= endAt;
+  const runs = !away && (phase === "break" || t.loop);
+  const tomatoes = t.tomatoes.filter((tomato) => tomato.at > now - TOMATO_LIFE);
+  tomatoes.push({ phase: t.phase, minutes: t.minutes[t.phase], at: t.endAt });
+  return { ...t, phase, left, endAt: runs ? endAt : null, loop: t.loop && !away, tomatoes };
+}
+
+function pause(t: State, now: number): State {
+  return t.endAt === null ? t : { ...t, left: Math.max(1, t.endAt - now), endAt: null };
+}
+
+/** Saves the timer as if paused and not looping, so that however the page is left, nothing runs on without you. */
+function save({ phase, minutes, tomatoes }: State, left: number) {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ phase, minutes, left: Math.max(1, left), tomatoes }));
+  } catch {
+    // Storage can be blocked; the timer still works without it.
   }
-  while (now >= endAt) {
-    if (endAt > oldest) tomatoes.push({ phase, minutes: t.minutes[phase], at: endAt });
-    if (phase === "break" && !t.loop) {
-      return { ...t, phase: "focus", left: t.minutes.focus * MINUTE, endAt: null, tomatoes };
-    }
-    phase = phase === "focus" ? "break" : "focus";
-    endAt += t.minutes[phase] * MINUTE;
-  }
-  return { ...t, phase, endAt, tomatoes };
 }
 
 function load(): State {
@@ -65,14 +70,18 @@ function load(): State {
     const valid =
       PHASES.includes(t.phase) &&
       PHASES.every((p) => t.minutes[p] >= 1 && t.minutes[p] <= MAX_MINUTES) &&
-      t.left > 0 &&
-      (t.endAt === null || Number.isFinite(t.endAt));
+      t.left > 0;
     if (!valid) return INITIAL;
-    // Timers saved by older versions have no loop setting or tomatoes.
-    const tomatoes = (Array.isArray(t.tomatoes) ? t.tomatoes : []).filter(
-      (x) => PHASES.includes(x?.phase) && x.minutes >= 1 && x.minutes <= MAX_MINUTES && Number.isFinite(x.at),
-    );
-    return advance({ ...t, loop: t.loop === true, tomatoes }, Date.now());
+    return {
+      ...INITIAL,
+      phase: t.phase,
+      minutes: t.minutes,
+      left: Math.min(t.left, t.minutes[t.phase] * MINUTE),
+      // Timers saved by older versions have no tomatoes.
+      tomatoes: (Array.isArray(t.tomatoes) ? t.tomatoes : []).filter(
+        (x) => PHASES.includes(x?.phase) && x.minutes >= 1 && x.minutes <= MAX_MINUTES && Number.isFinite(x.at),
+      ),
+    };
   } catch {
     return INITIAL;
   }
@@ -137,14 +146,24 @@ export default function Timer() {
     return () => document.removeEventListener("fullscreenchange", onChange);
   }, []);
 
+  // Also runs every second while the timer does, so a closed or crashed page loses a second at most.
   useEffect(() => {
-    if (!ready) return;
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(timer));
-    } catch {
-      // Storage can be blocked; the timer still works without it.
-    }
-  }, [ready, timer]);
+    if (ready) save(timer, left);
+  }, [ready, timer, time]);
+
+  // Leaving stops a running timer, so ask first. Browsers show their own wording.
+  useEffect(() => {
+    if (!running) return;
+    const ask = (e: BeforeUnloadEvent) => e.preventDefault();
+    // The Back button can bring this same page back later, so stop it here too.
+    const leave = () => setTimer((t) => ({ ...pause(t, Date.now()), loop: false }));
+    window.addEventListener("beforeunload", ask);
+    window.addEventListener("pagehide", leave);
+    return () => {
+      window.removeEventListener("beforeunload", ask);
+      window.removeEventListener("pagehide", leave);
+    };
+  }, [running]);
 
   // Tick from a worker: browsers slow page timers to once a minute in background tabs.
   useEffect(() => {
@@ -199,11 +218,7 @@ export default function Timer() {
     unlockAudio();
     const at = Date.now();
     setNow(at);
-    setTimer((t) =>
-      t.endAt === null
-        ? { ...t, endAt: at + t.left }
-        : { ...t, left: Math.max(1, t.endAt - at), endAt: null },
-    );
+    setTimer((t) => (t.endAt === null ? { ...t, endAt: at + t.left } : pause(t, at)));
   }
 
   function reset(to: Phase) {

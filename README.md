@@ -29,7 +29,9 @@ The build downloads the Geist font from Google Fonts, so it needs an internet co
 - Turn on loop (under the focus and break times) to keep going from focus to break and back until you pause or reset. It can be switched on or off while the timer runs.
 - Every finished focus drops a red tomato to the bottom of the page, and every finished break a green one. The longer it was, the bigger the tomato. Each disappears after 24 hours.
 - Resetting or switching between focus and break asks first if a timer is in progress.
-- Your times, tomatoes and any timer in progress survive a page reload.
+- Closing, leaving or reloading the page stops the timer and turns loop off, so nothing is earned while you are gone. If the timer is running, the browser asks first. Switching to another tab or app is fine: the timer keeps going.
+- When you come back, your times and tomatoes are still there, and an unfinished timer is paused where you left it.
+- If the device sleeps through a whole focus or break, the timer stops. Only the one that was running when it fell asleep counts.
 
 | Key | Action |
 | --- | --- |
@@ -52,7 +54,8 @@ It is used for the canonical link, the sitemap and link previews. On Vercel you 
 ## Known limits
 
 - Safari on iPhone does not allow websites to go full screen. Use Share → Add to Home Screen instead.
-- If a phone is locked or switched to another app, the chime may not play until you return. The time itself stays correct.
+- If a phone is locked or switched to another app, the chime may not play until you return. The time itself stays correct, unless the phone closes the page to save memory; then the timer is paused when you return.
+- Safari on iPhone does not ask before closing a tab.
 
 ## Where things are
 
