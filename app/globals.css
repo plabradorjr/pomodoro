@@ -51,6 +51,19 @@ main {
   white-space: nowrap;
 }
 
+/* The empty space around the controls lets the pointer through to the tomatoes behind. */
+header,
+.clock,
+.controls,
+footer {
+  pointer-events: none;
+}
+
+button,
+a {
+  pointer-events: auto;
+}
+
 header {
   display: grid;
   grid-template-columns: 3rem 1fr 3rem;
@@ -319,14 +332,34 @@ footer a:focus-visible {
   opacity: 0;
 }
 
+/* Held or flying: it follows the pointer or the throw exactly. */
+.tomato[data-loose="true"] {
+  z-index: 1;
+  transition-property: width, height, scale, opacity;
+}
+
 .tomato svg {
   width: 100%;
   overflow: visible;
+  border-radius: 50%;
+  pointer-events: auto;
+  touch-action: none;
+  cursor: grab;
+}
+
+.tomato[data-loose="true"],
+.tomato[data-loose="true"] svg {
+  cursor: grabbing;
 }
 
 .tomato use {
+  transition: rotate 0.6s;
   rotate: var(--tilt);
   transform-origin: 50px 50px;
+}
+
+.tomato[data-loose="true"] use {
+  transition: none;
 }
 
 /* A new tomato grows from the top of the ring, hangs there for a moment, then falls. */
@@ -473,7 +506,8 @@ dialog::backdrop {
 @media (prefers-reduced-motion: reduce) {
   .tomato,
   .tomato[data-new="true"],
-  .tomato[data-new="true"] :is(svg, use) {
+  .tomato[data-new="true"] :is(svg, use),
+  .tomato use {
     animation: none;
     transition: none;
   }

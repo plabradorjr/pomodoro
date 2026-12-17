@@ -28,6 +28,7 @@ The build downloads the Geist font from Google Fonts, so it needs an internet co
 - When focus ends, a chime plays and the break starts by itself. When the break ends, the timer waits for you to start again.
 - Turn on loop (under the focus and break times) to keep going from focus to break and back until you pause or reset. It can be switched on or off while the timer runs.
 - Every finished focus drops a red tomato to the bottom of the page, and every finished break a green one. The longer it was, the bigger the tomato. Each disappears after 24 hours.
+- Tomatoes can be picked up and thrown, with a mouse or a finger. They fall back onto the pile and stay where they land.
 - Resetting or switching between focus and break asks first if a timer is in progress.
 - Closing, leaving or reloading the page stops the timer and turns loop off, so nothing is earned while you are gone. If the timer is running, the browser asks first. Switching to another tab or app is fine: the timer keeps going.
 - When you come back, your times and tomatoes are still there, and an unfinished timer is paused where you left it.

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { REPO_URL, TITLE } from "./site";
 import Tomatoes, { TOMATO_LIFE, type Tomato } from "./tomatoes";
 
@@ -15,7 +15,7 @@ type State = {
   endAt: number | null;
   /** Whether a finished break starts the next focus, instead of waiting for you. */
   loop: boolean;
-  /** What was finished in the last 24 hours, oldest first. */
+  /** What was finished in the last 24 hours, in the order the tomatoes landed. */
   tomatoes: Tomato[];
 };
 
@@ -79,7 +79,12 @@ function load(): State {
       left: Math.min(t.left, t.minutes[t.phase] * MINUTE),
       // Timers saved by older versions have no tomatoes.
       tomatoes: (Array.isArray(t.tomatoes) ? t.tomatoes : []).filter(
-        (x) => PHASES.includes(x?.phase) && x.minutes >= 1 && x.minutes <= MAX_MINUTES && Number.isFinite(x.at),
+        (x) =>
+          PHASES.includes(x?.phase) &&
+          x.minutes >= 1 &&
+          x.minutes <= MAX_MINUTES &&
+          Number.isFinite(x.at) &&
+          (x.x === undefined || (x.x >= 0 && x.x <= 1)),
       ),
     };
   } catch {
@@ -250,6 +255,15 @@ export default function Timer() {
     });
   }
 
+  /** A thrown tomato goes last, on top of the pile. */
+  const landTomato = useCallback((at: number, x: number) => {
+    setTimer((t) => {
+      const thrown = t.tomatoes.find((tomato) => tomato.at === at);
+      if (!thrown) return t;
+      return { ...t, tomatoes: [...t.tomatoes.filter((tomato) => tomato !== thrown), { ...thrown, x }] };
+    });
+  }, []);
+
   function toggleLoop() {
     setTimer((t) => ({ ...t, loop: !t.loop }));
   }
@@ -285,7 +299,7 @@ export default function Timer() {
     <main data-phase={phase} data-ready={ready} onMouseDown={(e) => e.preventDefault()}>
       <h1 className="sr-only">Pomodoro Timer</h1>
 
-      {ready && <Tomatoes tomatoes={timer.tomatoes} dial={dial} />}
+      {ready && <Tomatoes tomatoes={timer.tomatoes} dial={dial} onLand={landTomato} />}
 
       <header>
         <nav aria-label="Mode">
