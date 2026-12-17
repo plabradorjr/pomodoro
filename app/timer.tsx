@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { REPO_URL, TITLE } from "./site";
+import Tomatoes, { TOMATO_LIFE, type Tomato } from "./tomatoes";
 
 type Phase = "focus" | "break";
 
@@ -12,6 +13,10 @@ type State = {
   left: number;
   /** Wall-clock time the phase ends at, or null while stopped. */
   endAt: number | null;
+  /** Whether a finished break starts the next focus, instead of waiting for you. */
+  loop: boolean;
+  /** What was finished in the last 24 hours, oldest first. */
+  tomatoes: Tomato[];
 };
 
 const MINUTE = 60_000;
@@ -25,15 +30,33 @@ const INITIAL: State = {
   minutes: { focus: 25, break: 5 },
   left: 25 * MINUTE,
   endAt: null,
+  loop: false,
+  tomatoes: [],
 };
 
-/** A finished focus rolls straight into a break; a finished break waits for you to start. */
+/**
+ * A finished focus rolls straight into a break; a finished break waits for you to start, unless looping.
+ * Each one that finishes leaves a tomato.
+ */
 function advance(t: State, now: number): State {
   if (t.endAt === null || now < t.endAt) return t;
-  if (t.phase === "focus") {
-    return advance({ ...t, phase: "break", endAt: t.endAt + t.minutes.break * MINUTE }, now);
+  let { phase, endAt } = t;
+  const oldest = now - TOMATO_LIFE;
+  const tomatoes = t.tomatoes.filter((tomato) => tomato.at > oldest);
+  if (t.loop) {
+    // After a long time away, skip the full rounds whose tomatoes would be gone by now.
+    const round = (t.minutes.focus + t.minutes.break) * MINUTE;
+    endAt += Math.max(0, Math.floor((oldest - endAt) / round)) * round;
   }
-  return { ...t, phase: "focus", left: t.minutes.focus * MINUTE, endAt: null };
+  while (now >= endAt) {
+    if (endAt > oldest) tomatoes.push({ phase, minutes: t.minutes[phase], at: endAt });
+    if (phase === "break" && !t.loop) {
+      return { ...t, phase: "focus", left: t.minutes.focus * MINUTE, endAt: null, tomatoes };
+    }
+    phase = phase === "focus" ? "break" : "focus";
+    endAt += t.minutes[phase] * MINUTE;
+  }
+  return { ...t, phase, endAt, tomatoes };
 }
 
 function load(): State {
@@ -44,7 +67,12 @@ function load(): State {
       PHASES.every((p) => t.minutes[p] >= 1 && t.minutes[p] <= MAX_MINUTES) &&
       t.left > 0 &&
       (t.endAt === null || Number.isFinite(t.endAt));
-    return valid ? advance(t, Date.now()) : INITIAL;
+    if (!valid) return INITIAL;
+    // Timers saved by older versions have no loop setting or tomatoes.
+    const tomatoes = (Array.isArray(t.tomatoes) ? t.tomatoes : []).filter(
+      (x) => PHASES.includes(x?.phase) && x.minutes >= 1 && x.minutes <= MAX_MINUTES && Number.isFinite(x.at),
+    );
+    return advance({ ...t, loop: t.loop === true, tomatoes }, Date.now());
   } catch {
     return INITIAL;
   }
@@ -90,8 +118,9 @@ export default function Timer() {
   /** The phase to go to if the user confirms. The current phase means a plain reset. */
   const [target, setTarget] = useState<Phase>("focus");
   const confirm = useRef<HTMLDialogElement>(null);
+  const dial = useRef<HTMLDivElement>(null);
 
-  const { phase, minutes, endAt } = timer;
+  const { phase, minutes, endAt, loop } = timer;
   const running = endAt !== null;
   const total = minutes[phase] * MINUTE;
   const left = running ? Math.max(0, endAt - now) : timer.left;
@@ -206,6 +235,10 @@ export default function Timer() {
     });
   }
 
+  function toggleLoop() {
+    setTimer((t) => ({ ...t, loop: !t.loop }));
+  }
+
   function toggleFullscreen() {
     if (!document.fullscreenEnabled) return;
     const change = document.fullscreenElement
@@ -225,6 +258,7 @@ export default function Timer() {
       } else if (e.key === "ArrowUp") adjust(1);
       else if (e.key === "ArrowDown") adjust(-1);
       else if (e.key === "r") requestReset(phase, false);
+      else if (e.key === "l" && !e.repeat) toggleLoop();
       else if (e.key === "f" && !e.repeat) toggleFullscreen();
     };
     window.addEventListener("keydown", onKey);
@@ -235,6 +269,8 @@ export default function Timer() {
     // Cancelling mousedown keeps clicked buttons from taking focus, so Space always starts and pauses.
     <main data-phase={phase} data-ready={ready} onMouseDown={(e) => e.preventDefault()}>
       <h1 className="sr-only">Pomodoro Timer</h1>
+
+      {ready && <Tomatoes tomatoes={timer.tomatoes} dial={dial} />}
 
       <header>
         <nav aria-label="Mode">
@@ -268,10 +304,17 @@ export default function Timer() {
             />
           </svg>
         </button>
+
+        <button className="loop" data-on={loop} onClick={toggleLoop}>
+          <svg viewBox="0 0 24 24" aria-hidden>
+            <path d="M17 2l4 4-4 4M3 11v-1a4 4 0 0 1 4-4h14M7 22l-4-4 4-4M21 13v1a4 4 0 0 1-4 4H3" />
+          </svg>
+          {loop ? "Loop on" : "Loop off"}
+        </button>
       </header>
 
       <div className="clock">
-        <div className="dial">
+        <div className="dial" ref={dial}>
           <svg className="ring" viewBox="0 0 100 100" aria-hidden>
             <circle className="track" cx="50" cy="50" r="49" />
             <circle className="left" cx="50" cy="50" r="49" pathLength={1} style={{ strokeDashoffset: 1 - left / total }} />

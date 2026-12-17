@@ -21,6 +21,8 @@ body {
 }
 
 main {
+  /* Keeps the tomatoes behind the controls but in front of the page background. */
+  isolation: isolate;
   height: 100dvh;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
@@ -32,11 +34,11 @@ main {
   -webkit-tap-highlight-color: transparent;
 }
 
-main[data-phase="focus"] {
+[data-phase="focus"] {
   --accent: #e5533d;
 }
 
-main[data-phase="break"] {
+[data-phase="break"] {
   --accent: #45b98a;
 }
 
@@ -63,6 +65,34 @@ nav {
 
 header .icon {
   grid-column: 3;
+}
+
+.loop {
+  grid-area: 2 / 2;
+  justify-self: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  /* Fits either label, so the button keeps its size when switched. */
+  width: 7rem;
+  height: 2.5rem;
+  margin-top: 0.25rem;
+  border: 1px solid var(--line);
+  border-radius: 1.25rem;
+  color: var(--dim);
+  font-size: 0.875rem;
+}
+
+.loop svg {
+  width: 1rem;
+  margin: 0;
+}
+
+.loop[data-on="true"] {
+  border-color: transparent;
+  background: var(--line);
+  color: var(--text);
 }
 
 button {
@@ -190,10 +220,13 @@ nav button[aria-pressed="true"] {
   height: 3.5rem;
   border: 1px solid var(--line);
   border-radius: 50%;
+  background: var(--bg);
 }
 
+/* Dimmed by color rather than opacity, so tomatoes don't show through. */
 .controls [aria-disabled="true"] {
-  opacity: 0.35;
+  border-color: rgb(255 255 255 / 0.06);
+  color: rgb(243 239 236 / 0.35);
   cursor: default;
 }
 
@@ -202,6 +235,7 @@ nav button[aria-pressed="true"] {
   height: 3.5rem;
   border: 1px solid var(--line);
   border-radius: 1.75rem;
+  background: var(--bg);
   font-size: clamp(0.9375rem, 4.6vw, 1.125rem);
   font-weight: 500;
 }
@@ -222,7 +256,10 @@ footer {
 
 footer a {
   display: block;
-  padding: 0.375rem 0;
+  padding: 0.25rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  background: var(--bg);
   color: var(--dim);
   text-decoration: none;
 }
@@ -236,6 +273,133 @@ footer a:focus-visible {
   footer {
     grid-area: 3 / 1;
     margin: 0;
+  }
+}
+
+.pile {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.tomato {
+  position: absolute;
+  top: 0;
+  left: 0;
+  color: var(--accent);
+  /* When one disappears, those that rested on it fall into place. */
+  transition:
+    translate 0.6s cubic-bezier(0.5, 0, 0.7, 1.2),
+    width 0.6s,
+    height 0.6s,
+    scale 0.6s ease-in,
+    opacity 0.6s ease-in;
+}
+
+.tomato[data-gone="true"] {
+  scale: 0;
+  opacity: 0;
+}
+
+.tomato svg {
+  width: 100%;
+  overflow: visible;
+}
+
+.tomato use {
+  rotate: var(--tilt);
+  transform-origin: 50px 50px;
+}
+
+/* A new tomato grows from the top of the ring, hangs there for a moment, then falls. */
+.tomato[data-new="true"] {
+  animation: drift 3.2s backwards;
+}
+
+.tomato[data-new="true"] svg {
+  animation: drop 3.2s backwards;
+}
+
+.tomato[data-new="true"] use {
+  animation: tumble 3.2s backwards;
+}
+
+@keyframes drift {
+  0%,
+  50% {
+    transform: translateX(var(--from-x));
+    animation-timing-function: linear;
+  }
+  72%,
+  100% {
+    transform: none;
+  }
+}
+
+@keyframes drop {
+  0% {
+    transform: translateY(var(--from-y)) scale(0);
+    transform-origin: top;
+    animation-timing-function: ease-out;
+  }
+  22% {
+    transform: translateY(var(--from-y)) scale(1.15);
+    transform-origin: top;
+  }
+  30% {
+    transform: translateY(var(--from-y)) scale(0.95);
+    transform-origin: top;
+  }
+  36% {
+    transform: translateY(var(--from-y));
+    transform-origin: top;
+  }
+  37%,
+  50% {
+    transform: translateY(var(--from-y));
+    transform-origin: bottom;
+    animation-timing-function: cubic-bezier(0.5, 0, 0.9, 0.6);
+  }
+  72% {
+    transform: none;
+    transform-origin: bottom;
+    animation-timing-function: ease-out;
+  }
+  76% {
+    transform: scale(1.2, 0.75);
+    transform-origin: bottom;
+    animation-timing-function: ease-out;
+  }
+  85% {
+    transform: translateY(-45%) scale(0.95, 1.05);
+    transform-origin: bottom;
+    animation-timing-function: ease-in;
+  }
+  93% {
+    transform: scale(1.08, 0.92);
+    transform-origin: bottom;
+  }
+  100% {
+    transform: none;
+    transform-origin: bottom;
+  }
+}
+
+@keyframes tumble {
+  0%,
+  30% {
+    rotate: 0deg;
+  }
+  37% {
+    rotate: 8deg;
+  }
+  44% {
+    rotate: -8deg;
+  }
+  50% {
+    rotate: 0deg;
   }
 }
 
@@ -275,6 +439,7 @@ dialog::backdrop {
 @media (hover: hover) {
   nav button:hover,
   footer a:hover,
+  .loop:hover,
   .icon:hover {
     color: var(--text);
   }
@@ -290,6 +455,13 @@ dialog::backdrop {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .tomato,
+  .tomato[data-new="true"],
+  .tomato[data-new="true"] :is(svg, use) {
+    animation: none;
+    transition: none;
+  }
+
   .ring .left {
     transition: none;
   }

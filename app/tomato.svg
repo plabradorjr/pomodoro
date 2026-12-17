@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" color="#e5533d">
+  <!-- Drawn like a small child would. The body uses currentColor, so the page decides between red and green. -->
+  <g id="tomato" fill="none" stroke="none" stroke-linecap="round" stroke-linejoin="round">
+    <path fill="currentColor" stroke="currentColor" stroke-width="5" d="M62 11C50 18 38 12 26 19C12 25 10 37 5 47C1 60 9 69 13 79C20 93 35 91 46 96C60 99 74 93 83 84C91 77 91 66 95 56C98 42 89 35 84 26C76 15 60 19 45 9" />
+    <path stroke="#2f8550" stroke-width="7" d="M49 25C50 17 46 11 51 3M31 15C38 24 43 20 48 24C55 25 61 17 71 20M47 24L39 35" />
+    <path stroke="#2a1311" stroke-width="9" d="M31 46L32 52" />
+    <path stroke="#2a1311" stroke-width="12" d="M66 43L65.5 44" />
+    <path stroke="#2a1311" stroke-width="6" d="M19 62C24 71 29 80 42 79C50 79 52 75 60 75C71 73 76 66 79 54" />
+  </g>
+</svg>
