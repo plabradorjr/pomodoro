@@ -410,7 +410,7 @@ export default function Timer() {
           Reset
         </button>
         <button className="pill start" onClick={toggle}>
-          {running ? "Pause" : untouched ? "Start" : "Resume"}
+          {running ? "Pause" : untouched ? `Start ${phase}` : "Resume"}
         </button>
       </div>
 
