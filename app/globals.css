@@ -21,7 +21,7 @@ body {
 }
 
 main {
-  /* Keeps the tomatoes behind the controls but in front of the page background. */
+  /* Keeps the tomatoes behind the time but in front of the page background. */
   isolation: isolate;
   height: 100dvh;
   display: grid;
@@ -252,7 +252,7 @@ nav button[aria-pressed="true"] {
   background: var(--bg);
 }
 
-/* Dimmed by color rather than opacity, so tomatoes don't show through. */
+/* Dimmed by color rather than opacity, so a falling tomato doesn't show through. */
 :is(.step, .pill)[aria-disabled="true"] {
   border-color: rgb(255 255 255 / 0.06);
   color: rgb(243 239 236 / 0.35);
@@ -313,16 +313,13 @@ footer a:focus-visible {
   pointer-events: none;
 }
 
+/* Placed and sized by the simulation in tomatoes.tsx. */
 .tomato {
   position: absolute;
   top: 0;
   left: 0;
   color: var(--accent);
-  /* When one disappears, those that rested on it fall into place. */
   transition:
-    translate 0.6s cubic-bezier(0.5, 0, 0.7, 1.2),
-    width 0.6s,
-    height 0.6s,
     scale 0.6s ease-in,
     opacity 0.6s ease-in;
 }
@@ -330,12 +327,6 @@ footer a:focus-visible {
 .tomato[data-gone="true"] {
   scale: 0;
   opacity: 0;
-}
-
-/* Held or flying: it follows the pointer or the throw exactly. */
-.tomato[data-loose="true"] {
-  z-index: 1;
-  transition-property: width, height, scale, opacity;
 }
 
 .tomato svg {
@@ -347,108 +338,42 @@ footer a:focus-visible {
   cursor: grab;
 }
 
-.tomato[data-loose="true"],
-.tomato[data-loose="true"] svg {
+.tomato:active,
+.tomato:active svg {
+  z-index: 1;
   cursor: grabbing;
 }
 
 .tomato use {
-  transition: rotate 0.6s;
-  rotate: var(--tilt);
+  rotate: var(--turn);
   transform-origin: 50px 50px;
 }
 
-.tomato[data-loose="true"] use {
-  transition: none;
-}
-
-/* A new tomato grows from the top of the ring, hangs there for a moment, then falls. */
-.tomato[data-new="true"] {
-  animation: drift 3.2s backwards;
-}
-
+/* A new tomato grows from the top of the ring and dangles, until the simulation lets it fall. */
 .tomato[data-new="true"] svg {
-  animation: drop 3.2s backwards;
+  transform-origin: top;
+  animation: sprout 1.6s backwards;
 }
 
-.tomato[data-new="true"] use {
-  animation: tumble 3.2s backwards;
-}
-
-@keyframes drift {
-  0%,
-  50% {
-    transform: translateX(var(--from-x));
-    animation-timing-function: linear;
-  }
-  72%,
-  100% {
-    transform: none;
-  }
-}
-
-@keyframes drop {
+@keyframes sprout {
   0% {
-    transform: translateY(var(--from-y)) scale(0);
-    transform-origin: top;
+    transform: scale(0);
     animation-timing-function: ease-out;
-  }
-  22% {
-    transform: translateY(var(--from-y)) scale(1.15);
-    transform-origin: top;
-  }
-  30% {
-    transform: translateY(var(--from-y)) scale(0.95);
-    transform-origin: top;
-  }
-  36% {
-    transform: translateY(var(--from-y));
-    transform-origin: top;
-  }
-  37%,
-  50% {
-    transform: translateY(var(--from-y));
-    transform-origin: bottom;
-    animation-timing-function: cubic-bezier(0.5, 0, 0.9, 0.6);
-  }
-  72% {
-    transform: none;
-    transform-origin: bottom;
-    animation-timing-function: ease-out;
-  }
-  76% {
-    transform: scale(1.2, 0.75);
-    transform-origin: bottom;
-    animation-timing-function: ease-out;
-  }
-  85% {
-    transform: translateY(-45%) scale(0.95, 1.05);
-    transform-origin: bottom;
-    animation-timing-function: ease-in;
-  }
-  93% {
-    transform: scale(1.08, 0.92);
-    transform-origin: bottom;
-  }
-  100% {
-    transform: none;
-    transform-origin: bottom;
-  }
-}
-
-@keyframes tumble {
-  0%,
-  30% {
-    rotate: 0deg;
-  }
-  37% {
-    rotate: 8deg;
   }
   44% {
-    rotate: -8deg;
+    transform: scale(1.15);
   }
-  50% {
-    rotate: 0deg;
+  60% {
+    transform: scale(0.95);
+  }
+  72% {
+    transform: rotate(8deg);
+  }
+  86% {
+    transform: rotate(-8deg);
+  }
+  100% {
+    transform: none;
   }
 }
 
@@ -505,9 +430,7 @@ dialog::backdrop {
 
 @media (prefers-reduced-motion: reduce) {
   .tomato,
-  .tomato[data-new="true"],
-  .tomato[data-new="true"] :is(svg, use),
-  .tomato use {
+  .tomato[data-new="true"] svg {
     animation: none;
     transition: none;
   }

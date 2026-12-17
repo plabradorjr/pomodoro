@@ -1,6 +1,7 @@
 "use client";
 
-import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { isStuck, MAX_SPEED, STEP, step, type Ball, type Box } from "./physics";
 
 /** One finished focus or break. */
 export type Tomato = {
@@ -8,114 +9,65 @@ export type Tomato = {
   minutes: number;
   /** Wall-clock time it finished at. */
   at: number;
-  /** Where across the page it was thrown, from 0 to 1. Missing until someone moves it. */
-  x?: number;
+  /** Where it came to rest. Missing until it does. */
+  spot?: Spot;
 };
+
+/** The center of a tomato: across the page from 0 to 1, and in pixels above the bottom. */
+export type Spot = { x: number; y: number };
 
 export const TOMATO_LIFE = 24 * 60 * 60_000;
 
 /** How long a tomato takes to shrink away once its time is up. */
 const LEAVING = 1000;
-/** Sampling distance, in pixels, for the outline of the pile. */
-const STEP = 4;
-/** The most of the page height the pile may fill before its tomatoes shrink. */
-const MAX_HEIGHT = 0.3;
-
-// Throwing, in pixels and seconds.
-const GRAVITY = 3200;
-const MAX_SPEED = 3000;
-/** Share of the speed kept after a bounce. */
-const BOUNCE = 0.45;
-/** Slow enough on touching the pile to stay there. */
-const REST_SPEED = 160;
+/** How long a new one hangs from the ring before it falls. Matches the animation in globals.css. */
+const SPROUTING = 1600;
+/** The most of the page the tomatoes may cover before they all shrink. */
+const MAX_COVER = 0.16;
+/** The pile is at rest once nothing moved more than a pixel for this many steps. */
+const REST_STEPS = 72;
 
 /** Grows with the square root, so the area is what follows the length of time. */
-const diameter = (minutes: number) => 10 + 10 * Math.sqrt(minutes);
+const radius = (minutes: number) => 5 + 5 * Math.sqrt(minutes);
 
-const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);
-
-/** A number from 0 to 1 that is always the same for the same tomato, so reloading doesn't reshuffle the pile. */
+/** A number from 0 to 1 that is always the same for the same tomato. */
 function random(seed: number) {
   const x = Math.sin(seed) * 10_000;
   return x - Math.floor(x);
 }
 
-/** How high the center of a tomato is when it lies on the pile at x. */
-function restAt(surface: number[], x: number, r: number) {
-  let y = r;
-  for (let i = Math.ceil((x - r) / STEP); i * STEP <= x + r; i++) {
-    y = Math.max(y, (surface[i] ?? 0) + Math.sqrt(r * r - (i * STEP - x) ** 2));
-  }
-  return y;
-}
-
-type Pile = {
-  /** Center of each tomato, with y measured up from the bottom of the page. */
-  spots: Map<number, { x: number; y: number }>;
-  /** Height of the pile at every STEP pixels across the page. */
-  surface: number[];
-  scale: number;
+type Body = Ball & {
+  minutes: number;
+  /** When it lets go of the ring, or 0 once it has. */
+  dropsAt: number;
+  /** The pointer holding it, with its latest positions. */
+  hold: { pointer: number; dx: number; dy: number; trail: { x: number; y: number; time: number }[] } | null;
 };
 
-/** Drops the tomatoes one by one, each into a low spot near where it would like to land. */
-function stack(tomatoes: Tomato[], width: number, height: number): Pile {
-  for (let scale = 1; ; scale *= 0.9) {
-    const surface = new Array<number>(Math.ceil(width / STEP) + 1).fill(0);
-    const spots: Pile["spots"] = new Map();
-    for (const { minutes, at, x: thrown } of tomatoes) {
-      const r = (scale * diameter(minutes)) / 2;
-      const wish = r + (thrown ?? random(at)) * (width - 2 * r);
-      // One that was thrown stays closer to where it came down.
-      const pull = thrown === undefined ? 0.1 : 0.7;
-      let best = { x: wish, y: restAt(surface, wish, r) };
-      let bestCost = best.y;
-      for (let x = r; x <= width - r; x += STEP) {
-        const y = restAt(surface, x, r);
-        const cost = y + Math.abs(x - wish) * pull;
-        if (cost < bestCost) {
-          best = { x, y };
-          bestCost = cost;
-        }
-      }
-      for (let i = Math.ceil((best.x - r) / STEP); i * STEP <= best.x + r; i++) {
-        surface[i] = best.y + Math.sqrt(r * r - (i * STEP - best.x) ** 2);
-      }
-      spots.set(at, best);
-    }
-    if (scale < 0.1 || Math.max(...surface) <= height * MAX_HEIGHT) return { spots, surface, scale };
-  }
-}
-
-type Page = { width: number; height: number; x: number; y: number };
-
-/** The tomatoes earned in the last 24 hours, piled up at the bottom of the page. They can be grabbed and thrown. */
+/** The tomatoes earned in the last 24 hours, lying at the bottom of the page. They can be grabbed and thrown. */
 export default memo(function Tomatoes(props: {
-  /** In the order they landed. */
   tomatoes: Tomato[];
   dial: React.RefObject<HTMLDivElement | null>;
-  /** Called when a thrown tomato comes to rest, with its new place from 0 to 1. */
-  onLand: (at: number, x: number) => void;
+  /** Called with everyone's place when all have come to rest. */
+  onRest: (spots: Map<number, Spot>) => void;
 }) {
-  const { tomatoes, dial, onLand } = props;
-  const element = useRef<HTMLDivElement>(null);
-  /** Page size, and the point at the top of the ring that tomatoes sprout from. */
-  const [page, setPage] = useState<Page>({ width: 0, height: 0, x: 0, y: 0 });
+  const { tomatoes, dial, onRest } = props;
+  const pile = useRef<HTMLDivElement>(null);
   const [opened] = useState(() => Date.now());
   const [now, setNow] = useState(opened);
-  /** Tomatoes being held or flying, which the pile closes up without. */
-  const [loose, setLoose] = useState<number[]>([]);
 
-  useEffect(() => {
-    const measure = () => {
-      const ring = dial.current!.getBoundingClientRect();
-      const { clientWidth, clientHeight } = element.current!;
-      setPage({ width: clientWidth, height: clientHeight, x: ring.x + ring.width / 2, y: ring.y });
-    };
-    const observer = new ResizeObserver(measure);
-    observer.observe(element.current!);
-    observer.observe(dial.current!);
-    return () => observer.disconnect();
-  }, [dial]);
+  // The simulation lives outside of React's state and moves the elements itself, as it changes on every frame.
+  const bodies = useRef(new Map<number, Body>());
+  const box = useRef<Box>(null);
+  const frame = useRef(0);
+
+  const shown = tomatoes.filter((t) => now < t.at + TOMATO_LIFE + LEAVING);
+  const ids = shown.map((t) => t.at).join();
+  // For the code that runs between renders.
+  const latest = useRef(shown);
+  useLayoutEffect(() => {
+    latest.current = shown;
+  });
 
   // Runs while the timer is stopped too, since tomatoes expire either way.
   useEffect(() => {
@@ -124,192 +76,238 @@ export default memo(function Tomatoes(props: {
     return () => clearInterval(interval);
   }, [tomatoes]);
 
-  const isExpired = (t: Tomato) => now >= t.at + TOMATO_LIFE + LEAVING;
-  const expired = tomatoes.filter(isExpired).length;
-  const { shown, pile } = useMemo(() => {
-    const fresh = page.width > 0 ? tomatoes.filter((t) => !isExpired(t)) : [];
-    return {
-      // Kept in a fixed order, because moving an element in the page would cut its animation short.
-      shown: fresh.toSorted((a, b) => a.at - b.at),
-      pile: stack(fresh.filter((t) => !loose.includes(t.at)), page.width, page.height),
+  /** Finds the edges of the page and of every button on it. */
+  function measure() {
+    const page = pile.current!;
+    const blocks = [...page.parentElement!.querySelectorAll(":scope > :not(dialog) :is(button, a)")]
+      .map((button) => {
+        const { left, top, right, bottom, width, height } = button.getBoundingClientRect();
+        const corner = getComputedStyle(button).borderTopLeftRadius;
+        const half = Math.min(width, height) / 2;
+        return { left, top, right, bottom, radius: corner.endsWith("%") ? half : Math.min(parseFloat(corner), half) };
+      })
+      .filter((block) => block.right > block.left);
+    const { clientWidth: width, clientHeight: height } = page;
+    // After a resize, keep everyone at the same place across the page and the same height above the bottom.
+    const old = box.current ?? { width, height };
+    for (const body of bodies.current.values()) {
+      body.x *= width / old.width;
+      body.y += height - old.height;
+    }
+    box.current = { width, height, blocks };
+  }
+
+  /** Adds and removes bodies to match what is shown. Returns whether anything changed. */
+  function sync() {
+    const { width, height } = box.current!;
+    let changed = false;
+    for (const at of bodies.current.keys()) {
+      if (latest.current.some((t) => t.at === at)) continue;
+      bodies.current.delete(at);
+      changed = true;
+    }
+    for (const { at, minutes, spot } of latest.current) {
+      if (bodies.current.has(at)) continue;
+      const ring = dial.current!.getBoundingClientRect();
+      const r = radius(minutes);
+      const isNew = at > opened;
+      const place = isNew
+        ? { x: ring.x + ring.width / 2, y: ring.y + r }
+        : spot
+          ? { x: spot.x * width, y: height - spot.y }
+          : { x: random(at) * width, y: ring.y + random(at + 2) * ring.height };
+      const dropsAt = isNew ? performance.now() + SPROUTING : 0;
+      bodies.current.set(at, { ...place, minutes, r, vx: 0, vy: 0, spin: 0, target: null, dropsAt, hold: null });
+      changed = true;
+    }
+
+    const all = [...bodies.current.values()];
+    const area = all.reduce((sum, body) => sum + Math.PI * radius(body.minutes) ** 2, 0);
+    const scale = Math.min(1, Math.sqrt((width * height * MAX_COVER) / area));
+    for (const body of all) body.r = radius(body.minutes) * scale;
+    return changed;
+  }
+
+  function draw() {
+    for (const element of pile.current!.children as HTMLCollectionOf<HTMLElement>) {
+      const at = Number(element.dataset.at);
+      const body = bodies.current.get(at);
+      if (!body) continue;
+      const { x, y, r, spin } = body;
+      element.style.width = element.style.height = `${2 * r}px`;
+      element.style.translate = `${x - r}px ${y - r}px`;
+      // Lying perfectly straight would look stiff, so each has its own slight tilt.
+      element.style.setProperty("--turn", `${spin + (random(at + 1) - 0.5) * 40}deg`);
+    }
+  }
+
+  /** Lets go of the ring, off to one side. */
+  function drop(at: number, body: Body) {
+    const side = random(at) - 0.5;
+    body.dropsAt = 0;
+    body.vx = Math.sign(side) * 150 + side * 1400;
+  }
+
+  /** The bodies that take part in the simulation; those still growing don't yet. */
+  const loose = () => [...bodies.current.values()].filter((body) => body.dropsAt === 0);
+
+  /** Takes any that are wedged between buttons and lets them fall again from the ring. Returns whether there were any. */
+  function unstick() {
+    const ring = dial.current!.getBoundingClientRect();
+    const stuck = loose().filter((body) => isStuck(body, box.current!));
+    for (const body of stuck) {
+      body.x = ring.x + Math.random() * ring.width;
+      body.y = ring.y + ring.height / 2;
+      body.vx = body.vy = 0;
+    }
+    return stuck.length > 0;
+  }
+
+  function rest() {
+    const { width, height } = box.current!;
+    const round = (value: number, digits: number) => Number(value.toFixed(digits));
+    for (const body of loose()) body.vx = body.vy = body.spin = 0;
+    draw();
+    onRest(new Map([...bodies.current].map(([at, { x, y }]) => [at, { x: round(x / width, 5), y: round(height - y, 2) }])));
+  }
+
+  /** Runs ahead to where everything comes to rest, without showing how it gets there. */
+  function settle() {
+    for (const [at, body] of bodies.current) if (body.dropsAt > 0) drop(at, body);
+    const balls = loose();
+    for (let n = 0; n < 20; n++) {
+      const before = balls.map((ball) => ({ ball, x: ball.x, y: ball.y }));
+      for (let i = 0; i < REST_STEPS; i++) step(balls, box.current!);
+      if (before.every(({ ball, x, y }) => Math.hypot(ball.x - x, ball.y - y) < 1) && !unstick()) break;
+    }
+    rest();
+  }
+
+  /** Runs the simulation until everything is at rest, then stops using the processor. */
+  function wake() {
+    cancelAnimationFrame(frame.current);
+    let last = performance.now();
+    let owed = 0;
+    let steps = 0;
+    /** Attempts left to free wedged tomatoes, in case the window is too small for all of them. */
+    let attempts = 5;
+    let before = new Map<Body, { x: number; y: number }>();
+
+    const tick = (time: number) => {
+      const held = loose().some((body) => body.hold);
+      if (!held && matchMedia("(prefers-reduced-motion: reduce)").matches) return settle();
+
+      for (const [at, body] of bodies.current) if (body.dropsAt > 0 && performance.now() >= body.dropsAt) drop(at, body);
+      const balls = loose();
+      owed += Math.min(Math.max(time - last, 0), 34) / 1000;
+      last = time;
+      for (; owed >= STEP; owed -= STEP, steps++) step(balls, box.current!);
+      draw();
+
+      if (steps >= REST_STEPS) {
+        const still =
+          balls.length === bodies.current.size &&
+          balls.every((ball) => {
+            const then = before.get(ball);
+            return then && Math.hypot(ball.x - then.x, ball.y - then.y) < 1 && Math.abs(ball.spin) < 1;
+          });
+        if (still && !held && (attempts-- === 0 || !unstick())) return rest();
+        before = new Map(balls.map((ball) => [ball, { x: ball.x, y: ball.y }]));
+        steps = 0;
+      }
+      frame.current = requestAnimationFrame(tick);
     };
-    // `expired` stands in for the passing time, which rarely changes the result.
-  }, [tomatoes, expired, loose, page]);
+    frame.current = requestAnimationFrame(tick);
+  }
+
+  useLayoutEffect(() => {
+    if (!box.current || !sync()) return;
+    draw();
+    wake();
+  }, [ids]);
+
+  useEffect(() => {
+    const observer = new ResizeObserver(() => {
+      const first = box.current === null;
+      measure();
+      sync();
+      // Those from before the page was opened are already lying there.
+      if (first) return settle();
+      draw();
+      wake();
+    });
+    observer.observe(pile.current!);
+    observer.observe(dial.current!);
+    for (const button of pile.current!.parentElement!.querySelectorAll("header button, .controls button")) {
+      observer.observe(button);
+    }
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame.current);
+      box.current = null;
+    };
+  }, []);
+
+  function grab(e: React.PointerEvent, at: number) {
+    const body = bodies.current.get(at);
+    // A second finger can't take it, but the same pointer can if the browser lost track of the last drag.
+    if (!body || e.button !== 0 || (body.hold && body.hold.pointer !== e.pointerId)) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const { x, y } = body;
+    body.dropsAt = 0;
+    body.target = { x, y };
+    body.hold = { pointer: e.pointerId, dx: x - e.clientX, dy: y - e.clientY, trail: [{ x, y, time: e.timeStamp }] };
+    wake();
+  }
+
+  function move(e: React.PointerEvent, at: number) {
+    const body = bodies.current.get(at);
+    if (body?.hold?.pointer !== e.pointerId) return;
+    const x = e.clientX + body.hold.dx;
+    const y = e.clientY + body.hold.dy;
+    body.target = { x, y };
+    // The last tenth of a second decides how hard it is thrown.
+    const recent = body.hold.trail.filter((p) => e.timeStamp - p.time < 100);
+    body.hold.trail = [...recent, { x, y, time: e.timeStamp }];
+  }
+
+  function release(e: React.PointerEvent, at: number) {
+    const body = bodies.current.get(at);
+    if (body?.hold?.pointer !== e.pointerId) return;
+    const recent = body.hold.trail.filter((p) => e.timeStamp - p.time < 100);
+    const [start, end] = [recent[0], recent.at(-1)];
+    const seconds = start ? Math.max(e.timeStamp - start.time, 16) / 1000 : 1;
+    const vx = start && end ? (end.x - start.x) / seconds : 0;
+    const vy = start && end ? (end.y - start.y) / seconds : 0;
+    const slowdown = Math.min(1, MAX_SPEED / Math.max(Math.hypot(vx, vy), 1));
+    body.vx = vx * slowdown;
+    body.vy = vy * slowdown;
+    body.target = null;
+    body.hold = null;
+  }
 
   return (
-    <div className="pile" ref={element} aria-hidden>
-      {shown.map((t) => (
-        <Fruit
-          key={t.at}
-          tomato={t}
-          page={page}
-          pile={pile}
-          // Tomatoes from before the page was opened are already lying there.
-          isNew={t.at > opened}
-          isGone={now >= t.at + TOMATO_LIFE}
-          onGrab={() => setLoose((all) => (all.includes(t.at) ? all : [...all, t.at]))}
-          onLand={(x) => {
-            setLoose((all) => all.filter((at) => at !== t.at));
-            onLand(t.at, x);
-          }}
-        />
+    <div className="pile" ref={pile} aria-hidden>
+      {shown.map(({ at, phase }) => (
+        <div
+          key={at}
+          className="tomato"
+          data-at={at}
+          data-phase={phase}
+          data-new={at > opened}
+          data-gone={now >= at + TOMATO_LIFE}
+          onPointerDown={(e) => grab(e, at)}
+          onPointerMove={(e) => move(e, at)}
+          onPointerUp={(e) => release(e, at)}
+          onPointerCancel={(e) => release(e, at)}
+          onLostPointerCapture={(e) => release(e, at)}
+        >
+          <svg viewBox="0 0 100 100">
+            {/* The drawing itself is app/tomato.svg, placed in the page by page.tsx. */}
+            <use href="#tomato" />
+          </svg>
+        </div>
       ))}
     </div>
   );
 });
-
-function Fruit(props: {
-  tomato: Tomato;
-  page: Page;
-  pile: Pile;
-  isNew: boolean;
-  isGone: boolean;
-  onGrab: () => void;
-  onLand: (x: number) => void;
-}) {
-  const { tomato, page, pile, isNew, isGone } = props;
-  const r = (pile.scale * diameter(tomato.minutes)) / 2;
-
-  /** Center on the page and turn in degrees while held or flying, or null while lying in the pile. */
-  const [loose, setLoose] = useState<{ x: number; y: number; spin: number } | null>(null);
-  const [touched, setTouched] = useState(false);
-  const body = useRef({ x: 0, y: 0, spin: 0 });
-  const held = useRef<{ pointer: number; dx: number; dy: number; trail: { x: number; y: number; time: number }[] }>(null);
-  const frame = useRef(0);
-  // The flight outlives a single render, so it reads the latest pile and page from here.
-  const latest = useRef({ ...props, r });
-  useEffect(() => {
-    latest.current = { ...props, r };
-  });
-  useEffect(() => () => cancelAnimationFrame(frame.current), []);
-
-  function grab(e: React.PointerEvent<HTMLDivElement>) {
-    // A second finger can't take it, but the same pointer can if the browser lost track of the last drag.
-    if (e.button !== 0 || (held.current && held.current.pointer !== e.pointerId)) return;
-    cancelAnimationFrame(frame.current);
-    e.currentTarget.setPointerCapture(e.pointerId);
-    // Measured rather than calculated, so it can also be caught in the middle of any animation.
-    const box = e.currentTarget.firstElementChild!.getBoundingClientRect();
-    const x = box.x + box.width / 2;
-    const y = box.y + box.height / 2;
-    body.current = { x, y, spin: loose?.spin ?? 0 };
-    held.current = {
-      pointer: e.pointerId,
-      dx: x - e.clientX,
-      dy: y - e.clientY,
-      trail: [{ x, y, time: e.timeStamp }],
-    };
-    setTouched(true);
-    setLoose(body.current);
-    props.onGrab();
-  }
-
-  function move(e: React.PointerEvent) {
-    const hold = held.current;
-    if (hold?.pointer !== e.pointerId) return;
-    const x = e.clientX + hold.dx;
-    const y = e.clientY + hold.dy;
-    // The last tenth of a second decides how hard it is thrown.
-    hold.trail = [...hold.trail.filter((p) => e.timeStamp - p.time < 100), { x, y, time: e.timeStamp }];
-    body.current = { ...body.current, x, y };
-    setLoose(body.current);
-  }
-
-  function release(e: React.PointerEvent) {
-    const hold = held.current;
-    if (hold?.pointer !== e.pointerId) return;
-    held.current = null;
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return land();
-    const { x, y } = body.current;
-    const start = hold.trail.find((p) => e.timeStamp - p.time < 100);
-    const seconds = start ? Math.max(e.timeStamp - start.time, 16) / 1000 : 1;
-    const vx = start ? (x - start.x) / seconds : 0;
-    const vy = start ? (y - start.y) / seconds : 0;
-    const slowdown = Math.min(1, MAX_SPEED / Math.max(Math.hypot(vx, vy), 1));
-    fly(vx * slowdown, vy * slowdown);
-  }
-
-  function land() {
-    const { page, r, onLand } = latest.current;
-    setLoose(null);
-    onLand(clamp((body.current.x - r) / (page.width - 2 * r), 0, 1));
-  }
-
-  function fly(vx: number, vy: number) {
-    let last = performance.now();
-    const step = (time: number) => {
-      const { page, pile, r } = latest.current;
-      const seconds = clamp(time - last, 0, 32) / 1000;
-      last = time;
-      let { x, y, spin } = body.current;
-
-      vy += GRAVITY * seconds;
-      x += vx * seconds;
-      y += vy * seconds;
-      if (x < r || x > page.width - r) {
-        vx = (x < r ? 1 : -1) * Math.abs(vx) * BOUNCE;
-        x = clamp(x, r, page.width - r);
-      }
-
-      const floorAt = (at: number) => page.height - restAt(pile.surface, clamp(at, r, page.width - r), r);
-      const floor = floorAt(x);
-      const touching = y >= floor;
-      if (touching) {
-        // Bounce away from the slope it hit, so it rolls off the shoulders of other tomatoes.
-        const slope = (floorAt(x + 2) - floorAt(x - 2)) / 4;
-        const length = Math.hypot(slope, 1);
-        const into = (vy - vx * slope) / length;
-        if (into > 0) {
-          vx += ((1 + BOUNCE) * into * slope) / length;
-          vy -= ((1 + BOUNCE) * into) / length;
-        }
-        vx *= 0.97;
-        y -= (y - floor) * 0.5;
-      }
-
-      // Kept within half a turn, so it takes the short way back upright.
-      spin += ((vx * seconds) / r) * (180 / Math.PI);
-      spin -= Math.round(spin / 360) * 360;
-      body.current = { x, y, spin };
-      if (touching && Math.hypot(vx, vy) < REST_SPEED) return land();
-      setLoose(body.current);
-      frame.current = requestAnimationFrame(step);
-    };
-    frame.current = requestAnimationFrame(step);
-  }
-
-  const spot = pile.spots.get(tomato.at);
-  // There is neither for a moment at most, between two updates.
-  const { x, y } = loose ?? (spot ? { x: spot.x, y: page.height - spot.y } : body.current);
-  const tilt = (random(tomato.at + 1) - 0.5) * 40;
-
-  return (
-    <div
-      className="tomato"
-      data-phase={tomato.phase}
-      data-new={isNew && !touched}
-      data-gone={isGone}
-      data-loose={loose !== null}
-      onPointerDown={grab}
-      onPointerMove={move}
-      onPointerUp={release}
-      onPointerCancel={release}
-      onLostPointerCapture={release}
-      style={
-        {
-          width: 2 * r,
-          height: 2 * r,
-          translate: `${x - r}px ${y - r}px`,
-          "--from-x": `${page.x - x}px`,
-          "--from-y": `${page.y - (y - r)}px`,
-          "--tilt": `${tilt + (loose?.spin ?? 0)}deg`,
-        } as React.CSSProperties
-      }
-    >
-      <svg viewBox="0 0 100 100">
-        {/* The drawing itself is app/tomato.svg, placed in the page by page.tsx. */}
-        <use href="#tomato" />
-      </svg>
-    </div>
-  );
-}

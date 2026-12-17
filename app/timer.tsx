@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { REPO_URL, TITLE } from "./site";
-import Tomatoes, { TOMATO_LIFE, type Tomato } from "./tomatoes";
+import Tomatoes, { TOMATO_LIFE, type Spot, type Tomato } from "./tomatoes";
 
 type Phase = "focus" | "break";
 
@@ -15,7 +15,7 @@ type State = {
   endAt: number | null;
   /** Whether a finished break starts the next focus, instead of waiting for you. */
   loop: boolean;
-  /** What was finished in the last 24 hours, in the order the tomatoes landed. */
+  /** What was finished in the last 24 hours, oldest first. */
   tomatoes: Tomato[];
 };
 
@@ -84,7 +84,7 @@ function load(): State {
           x.minutes >= 1 &&
           x.minutes <= MAX_MINUTES &&
           Number.isFinite(x.at) &&
-          (x.x === undefined || (x.x >= 0 && x.x <= 1)),
+          (x.spot === undefined || (Number.isFinite(x.spot?.x) && Number.isFinite(x.spot?.y))),
       ),
     };
   } catch {
@@ -255,13 +255,9 @@ export default function Timer() {
     });
   }
 
-  /** A thrown tomato goes last, on top of the pile. */
-  const landTomato = useCallback((at: number, x: number) => {
-    setTimer((t) => {
-      const thrown = t.tomatoes.find((tomato) => tomato.at === at);
-      if (!thrown) return t;
-      return { ...t, tomatoes: [...t.tomatoes.filter((tomato) => tomato !== thrown), { ...thrown, x }] };
-    });
+  /** Remembers where the tomatoes lie, so they are still there after a reload. */
+  const placeTomatoes = useCallback((spots: Map<number, Spot>) => {
+    setTimer((t) => ({ ...t, tomatoes: t.tomatoes.map((x) => ({ ...x, spot: spots.get(x.at) ?? x.spot })) }));
   }, []);
 
   function toggleLoop() {
@@ -299,7 +295,7 @@ export default function Timer() {
     <main data-phase={phase} data-ready={ready} onMouseDown={(e) => e.preventDefault()}>
       <h1 className="sr-only">Pomodoro Timer</h1>
 
-      {ready && <Tomatoes tomatoes={timer.tomatoes} dial={dial} onLand={landTomato} />}
+      {ready && <Tomatoes tomatoes={timer.tomatoes} dial={dial} onRest={placeTomatoes} />}
 
       <header>
         <nav aria-label="Mode">
